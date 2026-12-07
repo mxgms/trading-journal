@@ -1,1 +1,224 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0e13">
+  <meta name="description" content="Diário operacional de trading.">
+  <title>Trading Journal</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230b0e13'/%3E%3Cpath d='M18 68 39 47l14 12 29-34' fill='none' stroke='%234ade80' stroke-width='9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <main id="auth-view" class="auth-shell">
+    <section class="auth-card">
+      <div class="brand-mark">TJ<span>.</span></div>
+      <p class="eyebrow">DISCIPLINA · PROCESSO · CONSISTÊNCIA</p>
+      <h1>Trading Journal</h1>
+      <p class="muted auth-copy">Um registro objetivo da sua execução no mercado.</p>
+      <div class="auth-tabs">
+        <button class="tab active" id="login-tab" type="button">Entrar</button>
+        <button class="tab" id="signup-tab" type="button">Criar conta</button>
+      </div>
+      <form id="auth-form">
+        <label for="auth-email">E-mail</label>
+        <input id="auth-email" type="email" autocomplete="email" required placeholder="voce@exemplo.com">
+        <label for="auth-password">Senha</label>
+        <input id="auth-password" type="password" autocomplete="current-password" minlength="8" required placeholder="Mínimo de 8 caracteres">
+        <button class="btn btn-primary full" id="auth-submit" type="submit">Entrar</button>
+      </form>
+      <p class="auth-foot muted" id="auth-hint">Seus registros são privados e vinculados à sua conta.</p>
+      <p class="config-warning" id="config-warning" hidden>Configure a URL e a chave pública do Supabase em <code>app.js</code> para ativar o acesso.</p>
+    </section>
+  </main>
+
+  <div id="app-view" class="app-shell" hidden>
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Trading Journal">TJ<span>.</span></a>
+      <div class="topbar-right">
+        <span class="user-email" id="user-email"></span>
+        <button class="btn btn-ghost btn-small" id="logout-btn" type="button">Sair</button>
+      </div>
+    </header>
+
+    <div class="page-wrap">
+      <section class="page-heading">
+        <div>
+          <p class="eyebrow">SEU DESEMPENHO, SEM RUÍDO</p>
+          <h1>Diário operacional</h1>
+          <p class="muted">Registre cada operação. Avalie o processo, não apenas o resultado.</p>
+        </div>
+        <button class="btn btn-primary" id="new-trade-btn" type="button"><span aria-hidden="true">＋</span> Registrar trade</button>
+      </section>
+
+      <section class="stats-grid" aria-label="Resumo do mês">
+        <article class="stat-card">
+          <span class="stat-label">Resultado do mês</span>
+          <strong id="month-pnl" class="stat-value">$0.00</strong>
+          <span class="stat-note" id="month-period">Mês atual</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Operações</span>
+          <strong id="month-count" class="stat-value">0</strong>
+          <span class="stat-note">Trades registrados</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Taxa de acerto</span>
+          <strong id="month-winrate" class="stat-value">—</strong>
+          <span class="stat-note">Sobre trades com resultado</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Resultado médio</span>
+          <strong id="month-average" class="stat-value">$0.00</strong>
+          <span class="stat-note">Por operação</span>
+        </article>
+      </section>
+
+      <section class="workspace">
+        <section class="panel calendar-panel">
+          <div class="panel-heading calendar-heading">
+            <div>
+              <p class="eyebrow">HISTÓRICO</p>
+              <h2 id="calendar-title">Mês</h2>
+            </div>
+            <div class="calendar-controls">
+              <button class="icon-btn" id="prev-month" type="button" aria-label="Mês anterior">‹</button>
+              <button class="btn btn-ghost btn-small" id="today-btn" type="button">Hoje</button>
+              <button class="icon-btn" id="next-month" type="button" aria-label="Próximo mês">›</button>
+            </div>
+          </div>
+          <div class="calendar-weekdays">
+            <span>SEG</span><span>TER</span><span>QUA</span><span>QUI</span><span>SEX</span><span>SÁB</span><span>DOM</span>
+          </div>
+          <div id="calendar-grid" class="calendar-grid"></div>
+          <div class="calendar-legend">
+            <span><i class="dot positive"></i> Resultado positivo</span>
+            <span><i class="dot negative"></i> Resultado negativo</span>
+            <span><i class="dot neutral"></i> Sem resultado</span>
+          </div>
+        </section>
+
+        <section class="panel day-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">CONSOLIDADO DIÁRIO</p>
+              <h2 id="selected-date-title">Selecione uma data</h2>
+            </div>
+            <button class="btn btn-ghost btn-small" id="add-day-trade-btn" type="button">＋ Trade</button>
+          </div>
+          <div class="day-summary">
+            <div>
+              <span class="stat-label">Resultado bruto</span>
+              <strong id="day-pnl" class="day-pnl">$0.00</strong>
+            </div>
+            <div class="day-count-wrap">
+              <strong id="day-count">0</strong>
+              <span class="muted">operações</span>
+            </div>
+          </div>
+          <div id="day-trades" class="trade-list">
+            <div class="empty-state">Selecione um dia no calendário para consultar as operações.</div>
+          </div>
+        </section>
+      </section>
+
+      <section class="panel review-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">LEITURA DO PROCESSO</p>
+            <h2>Visão operacional do mês</h2>
+          </div>
+          <span class="muted small">Baseado nos registros do mês selecionado</span>
+        </div>
+        <div class="review-grid">
+          <div>
+            <h3>Erros registrados</h3>
+            <div id="mistakes-breakdown" class="breakdown"><p class="muted small">Ainda não há dados.</p></div>
+          </div>
+          <div>
+            <h3>Resultado por ativo</h3>
+            <div id="assets-breakdown" class="breakdown"><p class="muted small">Ainda não há dados.</p></div>
+          </div>
+        </div>
+      </section>
+      <footer class="footer">TRADING JOURNAL <span>·</span> REGISTRO OBJETIVO DA EXECUÇÃO</footer>
+    </div>
+  </div>
+
+  <dialog id="trade-dialog" class="trade-dialog">
+    <form id="trade-form" method="dialog">
+      <div class="dialog-heading">
+        <div>
+          <p class="eyebrow">REGISTRO DE OPERAÇÃO</p>
+          <h2 id="dialog-title">Novo trade</h2>
+        </div>
+        <button class="icon-btn" id="close-dialog" type="button" aria-label="Fechar">×</button>
+      </div>
+      <input type="hidden" id="trade-id">
+      <div class="form-grid">
+        <div class="field">
+          <label for="trade-date">Data</label>
+          <input id="trade-date" type="date" required>
+        </div>
+        <div class="field">
+          <label for="trade-time">Horário <span class="optional">opcional</span></label>
+          <input id="trade-time" type="time">
+        </div>
+        <div class="field">
+          <label for="trade-asset">Ativo</label>
+          <select id="trade-asset" required>
+            <option value="">Selecione</option>
+            <option>Nasdaq</option><option>Oil</option><option>Gold</option><option>SP500</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="trade-direction">Direção</label>
+          <select id="trade-direction" required>
+            <option value="">Selecione</option><option>Compra</option><option>Venda</option>
+          </select>
+        </div>
+        <div class="field full-field">
+          <label for="trade-setup">Setup</label>
+          <select id="trade-setup" required>
+            <option value="">Selecione</option>
+            <option>Pullback em Linha Rápida</option>
+            <option>Rompimento em Linha Lenta</option>
+            <option>Ejeção</option>
+            <option>Continuidade em Linha Lenta</option>
+          </select>
+        </div>
+        <div class="field full-field">
+          <label>Estado emocional predominante</label>
+          <div id="emotion-options" class="choice-grid"></div>
+        </div>
+        <div class="field full-field">
+          <label>Enganos / falhas operacionais <span class="optional">selecione todos os aplicáveis</span></label>
+          <div id="mistake-options" class="choice-grid"></div>
+        </div>
+        <div class="field full-field">
+          <label for="trade-pnl">Resultado bruto (USD)</label>
+          <div class="money-input"><span>$</span><input id="trade-pnl" type="number" step="0.01" inputmode="decimal" required placeholder="0.00"></div>
+          <small class="field-hint">Informe o resultado financeiro antes de taxas e comissões. Use valores negativos para perdas.</small>
+        </div>
+        <div class="field full-field">
+          <label for="trade-notes">Observações <span class="optional">opcional</span></label>
+          <textarea id="trade-notes" rows="3" maxlength="2000" placeholder="Contexto, leitura do mercado, qualidade da execução..."></textarea>
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn btn-danger-ghost" id="delete-trade-btn" type="button" hidden>Excluir</button>
+        <span class="action-spacer"></span>
+        <button class="btn btn-ghost" id="cancel-trade-btn" type="button">Cancelar</button>
+        <button class="btn btn-primary" id="save-trade-btn" type="submit">Salvar trade</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
