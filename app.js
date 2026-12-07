@@ -28,7 +28,7 @@ const configured = SUPABASE_URL.startsWith("https://") &&
   SUPABASE_ANON_KEY.length > 20 &&
   !SUPABASE_ANON_KEY.includes("COLE_AQUI");
 
-let supabase = null;
+let db = null;
 let currentUser = null;
 let trades = [];
 let selectedDate = toISODate(new Date());
@@ -167,7 +167,7 @@ function renderDay() {
   list.innerHTML = items.map(t => {
     const emotion = t.emotion ? ` · ${escapeHTML(t.emotion)}` : "";
     const mistakes = (t.mistakes || []).length ? ` · ${escapeHTML(t.mistakes.join(", "))}` : "";
-    const time = t.trade_time ? `${escapeHTML(t.trade_time)} · ` : "";
+    const time = t.trade_time ? `${escapeHTML(t.trade_time.slice(0, 5))} · ` : "";
     return `<article class="trade-item">
       <div class="trade-item-main">
         <div class="trade-item-top">
@@ -223,7 +223,7 @@ function renderAll() {
 }
 
 async function loadTrades() {
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from("trades")
     .select("id, trade_date, trade_time, asset, direction, setup, emotion, mistakes, gross_pnl, notes, created_at")
     .order("trade_date", { ascending: false });
@@ -322,9 +322,9 @@ async function saveTrade(event) {
     setBusy(button, true, "Salvando...");
     let result;
     if (id) {
-      result = await supabase.from("trades").update(payload).eq("id", id).select().single();
+      result = await db.from("trades").update(payload).eq("id", id).select().single();
     } else {
-      result = await supabase.from("trades").insert({ ...payload, user_id: currentUser.id }).select().single();
+      result = await db.from("trades").insert({ ...payload, user_id: currentUser.id }).select().single();
     }
     if (result.error) throw result.error;
     selectedDate = payload.trade_date;
@@ -344,7 +344,7 @@ async function deleteTrade() {
   const button = $("delete-trade-btn");
   setBusy(button, true, "Excluindo...");
   try {
-    const { error } = await supabase.from("trades").delete().eq("id", id);
+    const { error } = await db.from("trades").delete().eq("id", id);
     if (error) throw error;
     closeTradeDialog();
     await loadTrades();
@@ -375,15 +375,18 @@ async function handleAuth(event) {
     const email = $("auth-email").value.trim();
     const password = $("auth-password").value;
     if (authMode === "signup") {
-      const { data, error } = await supabase.auth.signUp({ email, password });
+      const { data, error } = await db.auth.signUp({ email, password });
       if (error) throw error;
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        throw new Error("Este e-mail já está cadastrado. Use a aba Entrar.");
+      }
       if (!data.session) {
         showToast("Conta criada. Verifique seu e-mail para confirmar o cadastro.");
       } else {
         showToast("Conta criada com sucesso.");
       }
     } else {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      const { error } = await db.auth.signInWithPassword({ email, password });
       if (error) throw error;
     }
   } catch (error) {
@@ -393,7 +396,7 @@ async function handleAuth(event) {
   }
 }
 async function logout() {
-  const { error } = await supabase.auth.signOut();
+  const { error } = await db.auth.signOut();
   if (error) showToast(error.message, true);
 }
 function showApp(user) {
@@ -401,7 +404,7 @@ function showApp(user) {
   $("auth-view").hidden = true;
   $("app-view").hidden = false;
   $("user-email").textContent = user.email || "";
-  loadTrades().catch(error => showToast(error.message || "Erro ao carregar operações.", true));
+  setTimeout(() => loadTrades().catch(error => showToast(error.message || "Erro ao carregar operações.", true)), 0);
 }
 function showLogin() {
   currentUser = null;
@@ -450,15 +453,18 @@ async function init() {
     $("auth-submit").disabled = true;
     return;
   }
-  supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
   });
-  const { data: { session }, error } = await supabase.auth.getSession();
+  const { data: { session }, error } = await db.auth.getSession();
   if (error) showToast(error.message, true);
   if (session?.user) showApp(session.user);
-  supabase.auth.onAuthStateChange((_event, sessionNow) => {
-    if (sessionNow?.user) showApp(sessionNow.user);
-    else showLogin();
+  db.auth.onAuthStateChange((_event, sessionNow) => {
+    if (sessionNow?.user) {
+      if (currentUser?.id !== sessionNow.user.id) showApp(sessionNow.user);
+    } else {
+      showLogin();
+    }
   });
 }
 if (document.readyState === "loading") {
