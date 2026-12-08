@@ -35,6 +35,8 @@ let selectedDate = toISODate(new Date());
 let calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let authMode = "login";
 let toastTimer = null;
+let periodStart = toISODate(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+let periodEnd = toISODate(new Date());
 
 function toISODate(date) {
   const y = date.getFullYear();
@@ -136,8 +138,11 @@ function renderCalendar() {
   }
 }
 
+function periodTrades() {
+  return trades.filter(t => t.trade_date >= periodStart && t.trade_date <= periodEnd);
+}
 function renderStats() {
-  const items = monthTrades();
+  const items = periodTrades();
   const total = dayTotal(items);
   const wins = items.filter(t => Number(t.gross_pnl) > 0).length;
   const losses = items.filter(t => Number(t.gross_pnl) < 0).length;
@@ -148,7 +153,57 @@ function renderStats() {
   $("month-winrate").textContent = resolved ? `${(wins / resolved * 100).toFixed(1).replace(".", ",")}%` : "—";
   $("month-average").textContent = items.length ? signedMoney(total / items.length) : money(0);
   $("month-average").className = `stat-value ${pnlClass(items.length ? total / items.length : 0)}`;
-  $("month-period").textContent = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(calendarMonth);
+  $("month-period").textContent = `${formatDateBR(periodStart)} a ${formatDateBR(periodEnd)}`;
+}
+function formatDateBR(iso) {
+  return new Intl.DateTimeFormat("pt-BR").format(parseLocalDate(iso));
+}
+function renderCountBreakdown(rootId, counts, emptyText) {
+  const root = $(rootId);
+  const rows = [...counts.entries()].sort((a,b) => b[1] - a[1]);
+  if (!rows.length) {
+    root.innerHTML = `<p class="muted small">${emptyText}</p>`;
+    return;
+  }
+  const max = rows[0][1];
+  root.innerHTML = rows.map(([name, count]) =>
+    `<div class="breakdown-row"><span class="breakdown-label">${escapeHTML(name)}</span><div class="bar-track"><div class="bar-fill" style="width:${count/max*100}%"></div></div><span class="breakdown-value">${count}</span></div>`
+  ).join("");
+}
+function renderMoneyBreakdown(rootId, totals, emptyText) {
+  const root = $(rootId);
+  const rows = [...totals.entries()].sort((a,b) => Math.abs(b[1]) - Math.abs(a[1]));
+  if (!rows.length) {
+    root.innerHTML = `<p class="muted small">${emptyText}</p>`;
+    return;
+  }
+  const max = Math.max(...rows.map(([,v]) => Math.abs(v)), 0.01);
+  root.innerHTML = rows.map(([name, value]) =>
+    `<div class="breakdown-row"><span class="breakdown-label">${escapeHTML(name)}</span><div class="bar-track"><div class="bar-fill ${value < 0 ? "bar-negative" : ""}" style="width:${Math.max(3,Math.abs(value)/max*100)}%"></div></div><span class="breakdown-value ${pnlClass(value)}">${escapeHTML(signedMoney(value))}</span></div>`
+  ).join("");
+}
+function renderBreakdowns() {
+  const items = periodTrades();
+  const mistakeCounts = new Map();
+  const setupCounts = new Map();
+  const emotionCounts = new Map();
+  const directionCounts = new Map();
+  const assetTotals = new Map();
+  const setupTotals = new Map();
+  items.forEach(t => {
+    (t.mistakes || []).forEach(m => mistakeCounts.set(m, (mistakeCounts.get(m) || 0) + 1));
+    setupCounts.set(t.setup, (setupCounts.get(t.setup) || 0) + 1);
+    emotionCounts.set(t.emotion || "Não informado", (emotionCounts.get(t.emotion || "Não informado") || 0) + 1);
+    directionCounts.set(t.direction, (directionCounts.get(t.direction) || 0) + 1);
+    assetTotals.set(t.asset, (assetTotals.get(t.asset) || 0) + Number(t.gross_pnl));
+    setupTotals.set(t.setup, (setupTotals.get(t.setup) || 0) + Number(t.gross_pnl));
+  });
+  renderCountBreakdown("mistakes-breakdown", mistakeCounts, "Nenhuma falha registrada no período.");
+  renderCountBreakdown("setups-breakdown", setupCounts, "Nenhum setup registrado no período.");
+  renderCountBreakdown("emotions-breakdown", emotionCounts, "Nenhum estado emocional registrado no período.");
+  renderCountBreakdown("directions-breakdown", directionCounts, "Nenhuma operação registrada no período.");
+  renderMoneyBreakdown("assets-breakdown", assetTotals, "Nenhuma operação registrada no período.");
+  renderMoneyBreakdown("setup-results-breakdown", setupTotals, "Nenhum resultado por setup no período.");
 }
 
 function renderDay() {
@@ -360,8 +415,12 @@ function showAuth(mode) {
   authMode = mode;
   $("login-tab").classList.toggle("active", mode === "login");
   $("signup-tab").classList.toggle("active", mode === "signup");
+  $("login-tab").setAttribute("aria-selected", String(mode === "login"));
+  $("signup-tab").setAttribute("aria-selected", String(mode === "signup"));
   $("auth-submit").textContent = mode === "login" ? "Entrar" : "Criar conta";
   $("auth-password").autocomplete = mode === "login" ? "current-password" : "new-password";
+  $("auth-name-field").hidden = mode !== "signup";
+  $("auth-name").required = mode === "signup";
   $("auth-hint").textContent = mode === "login"
     ? "Seus registros são privados e vinculados à sua conta."
     : "Use um e-mail válido. A confirmação pode ser solicitada pelo Supabase.";
@@ -375,7 +434,15 @@ async function handleAuth(event) {
     const email = $("auth-email").value.trim();
     const password = $("auth-password").value;
     if (authMode === "signup") {
-      const { data, error } = await db.auth.signUp({ email, password });
+      const fullName = $("auth-name").value.trim();
+      if (!fullName) throw new Error("Informe seu nome.");
+      const { data, error } = await db.auth.signUp({
+        email, password,
+        options: {
+          data: { full_name: fullName },
+          emailRedirectTo: "https://mxgms.github.io/trading-journal/"
+        }
+      });
       if (error) throw error;
       if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
         throw new Error("Este e-mail já está cadastrado. Use a aba Entrar.");
@@ -403,7 +470,9 @@ function showApp(user) {
   currentUser = user;
   $("auth-view").hidden = true;
   $("app-view").hidden = false;
-  $("user-email").textContent = user.email || "";
+  const fullName = user.user_metadata?.full_name || user.user_metadata?.name || (user.email || "Trader").split("@")[0];
+  $("user-email").textContent = fullName;
+  $("page-title").textContent = `Diário operacional - Momentum Trading - ${fullName}`;
   setTimeout(() => loadTrades().catch(error => showToast(error.message || "Erro ao carregar operações.", true)), 0);
 }
 function showLogin() {
@@ -417,6 +486,22 @@ function bindEvents() {
   $("login-tab").addEventListener("click", () => showAuth("login"));
   $("signup-tab").addEventListener("click", () => showAuth("signup"));
   $("auth-form").addEventListener("submit", handleAuth);
+  $("apply-period").addEventListener("click", () => {
+    const start = $("period-start").value;
+    const end = $("period-end").value;
+    if (!start || !end) return showToast("Selecione as duas datas do período.", true);
+    if (start > end) return showToast("A data inicial não pode ser posterior à data final.", true);
+    periodStart = start;
+    periodEnd = end;
+    renderStats();
+    renderBreakdowns();
+  });
+  $("period-current-month").addEventListener("click", () => {
+    const now = new Date();
+    $("period-start").value = toISODate(new Date(now.getFullYear(), now.getMonth(), 1));
+    $("period-end").value = toISODate(now);
+    $("apply-period").click();
+  });
   $("logout-btn").addEventListener("click", logout);
   $("new-trade-btn").addEventListener("click", () => openTradeDialog());
   $("add-day-trade-btn").addEventListener("click", () => openTradeDialog());
@@ -448,6 +533,9 @@ function bindEvents() {
 async function init() {
   bindEvents();
   renderChoices();
+  $("period-start").value = periodStart;
+  $("period-end").value = periodEnd;
+  $("auth-name-field").hidden = true;
   if (!configured) {
     $("config-warning").hidden = false;
     $("auth-submit").disabled = true;
