@@ -189,15 +189,31 @@ function chronologicalTrades(items) {
 }
 
 function equitySeries(items) {
+  const ordered = chronologicalTrades(items);
+  const dayStats = new Map();
+
+  ordered.forEach(t => {
+    const pnl = Number(t.gross_pnl || 0);
+    const cur = dayStats.get(t.trade_date) || { total: 0, count: 0, seen: 0 };
+    cur.total = Number((cur.total + pnl).toFixed(2));
+    cur.count += 1;
+    dayStats.set(t.trade_date, cur);
+  });
+
   let cumulative = 0;
-  return chronologicalTrades(items).map(t => {
+  return ordered.map(t => {
     const pnl = Number(t.gross_pnl || 0);
     cumulative += pnl;
+    const stats = dayStats.get(t.trade_date);
+    stats.seen += 1;
     return {
       date: t.trade_date,
       time: t.trade_time ? t.trade_time.slice(0, 5) : "",
       asset: t.asset,
       pnl,
+      dayPnl: stats.total,
+      dayIndex: stats.seen,
+      dayCount: stats.count,
       value: Number(cumulative.toFixed(2))
     };
   });
@@ -238,7 +254,7 @@ function renderEquityChart(items) {
     return `<line class="equity-gridline" x1="${left}" y1="${yy}" x2="${W - right}" y2="${yy}"/><text class="equity-axis" x="${left - 10}" y="${yy + 4}" text-anchor="end">${escapeHTML(money(value))}</text>`;
   }).join("");
 
-  const circles = points.slice(1).map(([cx, cy, data], idx) =>
+  const circles = points.slice(1).map(([cx, cy], idx) =>
     `<circle class="equity-point" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4" data-idx="${idx}"></circle>`
   ).join("");
 
@@ -252,7 +268,11 @@ function renderEquityChart(items) {
       if (!pt) return;
       const rect = circle.getBoundingClientRect();
       const rootRect = root.getBoundingClientRect();
-      tooltip.innerHTML = `<strong>${escapeHTML(formatDateBR(pt.date))}${pt.time ? ` · ${escapeHTML(pt.time)}` : ""}</strong> · ${escapeHTML(pt.asset)}<br>Trade: <span class="${pnlClass(pt.pnl)}">${escapeHTML(signedMoney(pt.pnl))}</span> · Acumulado: <strong>${escapeHTML(signedMoney(pt.value))}</strong>`;
+      const seqLabel = pt.dayCount > 1 ? ` · Trade ${pt.dayIndex}/${pt.dayCount}` : "";
+      const dayLine = pt.dayCount > 1
+        ? `<br>Saldo do dia (${pt.dayCount} trades): <span class="${pnlClass(pt.dayPnl)}">${escapeHTML(signedMoney(pt.dayPnl))}</span>`
+        : "";
+      tooltip.innerHTML = `<strong>${escapeHTML(formatDateBR(pt.date))}${pt.time ? ` · ${escapeHTML(pt.time)}` : ""}</strong>${escapeHTML(seqLabel)} · ${escapeHTML(pt.asset)}<br>Operação: <span class="${pnlClass(pt.pnl)}">${escapeHTML(signedMoney(pt.pnl))}</span>${dayLine}<br>Acumulado: <strong>${escapeHTML(signedMoney(pt.value))}</strong>`;
       tooltip.style.left = `${rect.left - rootRect.left + rect.width / 2}px`;
       tooltip.style.top = `${rect.top - rootRect.top}px`;
       tooltip.classList.add("visible");
