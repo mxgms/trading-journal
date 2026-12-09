@@ -75,7 +75,12 @@
           <div class="period-field"><label for="period-start">Data inicial</label><input id="period-start" type="date"></div>
           <div class="period-field"><label for="period-end">Data final</label><input id="period-end" type="date"></div>
           <button class="btn btn-primary" id="apply-period" type="button">Aplicar período</button>
-          <button class="btn btn-ghost" id="period-current-month" type="button">Mês atual</button>
+          <div class="quick-periods">
+            <button class="btn btn-ghost btn-small" id="period-current-week" type="button">Esta semana</button>
+            <button class="btn btn-ghost btn-small" id="period-current-month" type="button">Mês atual</button>
+            <button class="btn btn-ghost btn-small" id="period-last-30" type="button">Últimos 30 dias</button>
+            <button class="btn btn-ghost btn-small" id="period-current-year" type="button">Ano atual</button>
+          </div>
         </div>
         <div class="export-controls">
           <span class="export-label">Exportar operações do período selecionado:</span>
@@ -87,9 +92,10 @@
       <section class="stats-grid" aria-label="Resumo do período selecionado">
         <article class="stat-card"><span class="stat-label">Resultado bruto</span><strong id="month-pnl" class="stat-value">$0.00</strong><span class="stat-note" id="month-period">Período selecionado</span></article>
         <article class="stat-card"><span class="stat-label">Operações</span><strong id="month-count" class="stat-value">0</strong><span class="stat-note">Trades registrados</span></article>
-        <article class="stat-card"><span class="stat-label">Taxa de acerto</span><strong id="month-winrate" class="stat-value">—</strong><span class="stat-note">Sobre trades com resultado diferente de zero</span></article>
-        <article class="stat-card"><span class="stat-label">Resultado médio</span><strong id="month-average" class="stat-value">$0.00</strong><span class="stat-note">Por operação</span></article>
-        <article class="stat-card"><span class="stat-label">Drawdown máximo</span><strong id="month-drawdown" class="stat-value">$0.00</strong><span class="stat-note">Maior queda desde um pico da curva</span></article>
+        <article class="stat-card"><span class="stat-label">Taxa de acerto</span><strong id="month-winrate" class="stat-value">—</strong><span class="stat-note">Trades diferentes de zero</span></article>
+        <article class="stat-card"><span class="stat-label">Profit Factor</span><strong id="month-profit-factor" class="stat-value">—</strong><span class="stat-note" id="month-payoff">Payoff médio: —</span></article>
+        <article class="stat-card"><span class="stat-label">Resultado médio</span><strong id="month-average" class="stat-value">$0.00</strong><span class="stat-note">Expectativa por trade</span></article>
+        <article class="stat-card"><span class="stat-label">Drawdown máximo</span><strong id="month-drawdown" class="stat-value">$0.00</strong><span class="stat-note">Maior queda desde um pico</span></article>
       </section>
 
       <section class="panel equity-panel">
@@ -121,11 +127,12 @@
       <section class="panel review-panel">
         <div class="panel-heading"><div><p class="eyebrow">LEITURA DO PROCESSO</p><h2>Composição operacional do período</h2></div><span class="muted small">Atualizado conforme o intervalo selecionado</span></div>
         <div class="review-grid">
-          <div><h3>Falhas operacionais registradas</h3><div id="mistakes-breakdown" class="breakdown"><p class="muted small">Ainda não há dados.</p></div></div>
+          <div class="review-full"><h3>Conformidade com o plano vs. Resultado</h3><div id="compliance-breakdown" class="breakdown"><p class="muted small">Ainda não há dados.</p></div></div>
+          <div><h3>Falhas operacionais (Frequência · Impacto)</h3><div id="mistakes-breakdown" class="breakdown"><p class="muted small">Ainda não há dados.</p></div></div>
+          <div><h3>Estados emocionais (Frequência · Impacto)</h3><div id="emotions-breakdown" class="breakdown"><p class="muted small">Ainda não há dados.</p></div></div>
+          <div><h3>Resultado financeiro por setup</h3><div id="setup-results-breakdown" class="breakdown"><p class="muted small">Ainda não há dados.</p></div></div>
           <div><h3>Resultado financeiro por ativo</h3><div id="assets-breakdown" class="breakdown"><p class="muted small">Ainda não há dados.</p></div></div>
           <div><h3>Quantidade por setup</h3><div id="setups-breakdown" class="breakdown"><p class="muted small">Ainda não há dados.</p></div></div>
-          <div><h3>Resultado financeiro por setup</h3><div id="setup-results-breakdown" class="breakdown"><p class="muted small">Ainda não há dados.</p></div></div>
-          <div><h3>Estados emocionais</h3><div id="emotions-breakdown" class="breakdown"><p class="muted small">Ainda não há dados.</p></div></div>
           <div><h3>Direção das operações</h3><div id="directions-breakdown" class="breakdown"><p class="muted small">Ainda não há dados.</p></div></div>
         </div>
       </section>
