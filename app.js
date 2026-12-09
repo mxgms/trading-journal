@@ -82,10 +82,6 @@ function setBusy(button, busy, label) {
     delete button.dataset.originalText;
   }
 }
-function monthTrades() {
-  const ym = `${calendarMonth.getFullYear()}-${String(calendarMonth.getMonth() + 1).padStart(2, "0")}`;
-  return trades.filter(t => t.trade_date.startsWith(ym));
-}
 function dayTrades(date) {
   return trades.filter(t => t.trade_date === date)
     .sort((a, b) => (a.trade_time || "").localeCompare(b.trade_time || "") || a.created_at.localeCompare(b.created_at));
@@ -101,13 +97,22 @@ function renderCalendar() {
   const first = new Date(year, month, 1);
   const mondayOffset = (first.getDay() + 6) % 7;
   const start = new Date(year, month, 1 - mondayOffset);
+  const end = new Date(start);
+  end.setDate(start.getDate() + 41);
+
+  const startIso = toISODate(start);
+  const endIso = toISODate(end);
   const today = toISODate(new Date());
+
   const byDate = new Map();
-  monthTrades().forEach(t => {
-    const arr = byDate.get(t.trade_date) || [];
-    arr.push(t);
-    byDate.set(t.trade_date, arr);
+  trades.forEach(t => {
+    if (t.trade_date >= startIso && t.trade_date <= endIso) {
+      const arr = byDate.get(t.trade_date) || [];
+      arr.push(t);
+      byDate.set(t.trade_date, arr);
+    }
   });
+
   const grid = $("calendar-grid");
   grid.innerHTML = "";
   for (let i = 0; i < 42; i++) {
@@ -259,7 +264,7 @@ function renderEquityChart(items) {
   ).join("");
 
   const startLabel = formatDateBR(series[0].date), endLabel = formatDateBR(series[series.length - 1].date);
-  root.innerHTML = `<div id="equity-tooltip" class="equity-tooltip"></div><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="equityFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#c9a45c" stop-opacity=".25"/><stop offset="100%" stop-color="#c9a45c" stop-opacity=".015"/></linearGradient></defs>${grid}<line class="equity-zero" x1="${left}" y1="${y(0)}" x2="${W - right}" y2="${y(0)}"/><path class="equity-area" d="${area}"/><path class="equity-line" d="${path}"/>${circles}<text class="equity-axis" x="${left}" y="${H - 8}">${escapeHTML(startLabel)}</text><text class="equity-axis" x="${W - right}" y="${H - 8}" text-anchor="end">${escapeHTML(endLabel)}</text></svg>`;
+  root.innerHTML = `<div id="equity-tooltip" class="equity-tooltip"></div><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><defs><linearGradient id="equityFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#c9a45c" stop-opacity=".25"/><stop offset="100%" stop-color="#c9a45c" stop-opacity=".015"/></linearGradient></defs>${grid}<line class="equity-zero" x1="${left}" y1="${y(0)}" x2="${W - right}" y2="${y(0)}"/><path class="equity-area" d="${area}"/><path class="equity-line" d="${path}"/>${circles}<text class="equity-axis" x="${left}" y="${H - 8}">${escapeHTML(startLabel)}</text><text class="equity-axis" x="${W - right}" y="${H - 8}" text-anchor="end">${escapeHTML(endLabel)}</text></svg>`;
 
   const tooltip = $("equity-tooltip");
   root.querySelectorAll(".equity-point").forEach(circle => {
@@ -434,12 +439,28 @@ function renderAll() {
 }
 
 async function loadTrades() {
-  const { data, error } = await db
-    .from("trades")
-    .select("id, trade_date, trade_time, asset, direction, setup, emotion, mistakes, compliance, gross_pnl, notes, created_at")
-    .order("trade_date", { ascending: false });
-  if (error) throw error;
-  trades = data || [];
+  const PAGE_SIZE = 1000;
+  const allTrades = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await db
+      .from("trades")
+      .select("id, trade_date, trade_time, asset, direction, setup, emotion, mistakes, compliance, gross_pnl, notes, created_at")
+      .order("trade_date", { ascending: false })
+      .order("trade_time", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (error) throw error;
+    if (!data || !data.length) break;
+
+    allTrades.push(...data);
+    if (data.length < PAGE_SIZE) break;
+    from += PAGE_SIZE;
+  }
+
+  trades = allTrades;
   renderAll();
 }
 
@@ -594,6 +615,7 @@ function validateTrade() {
 
 async function saveTrade(event) {
   event.preventDefault();
+  if (!currentUser?.id) return showToast("Sessão expirada. Faça login novamente.", true);
   const button = $("save-trade-btn");
   try {
     const payload = validateTrade();
@@ -601,9 +623,19 @@ async function saveTrade(event) {
     setBusy(button, true, "Salvando...");
     let result;
     if (id) {
-      result = await db.from("trades").update(payload).eq("id", id).select().single();
+      result = await db
+        .from("trades")
+        .update(payload)
+        .eq("id", id)
+        .eq("user_id", currentUser.id)
+        .select()
+        .single();
     } else {
-      result = await db.from("trades").insert({ ...payload, user_id: currentUser.id }).select().single();
+      result = await db
+        .from("trades")
+        .insert({ ...payload, user_id: currentUser.id })
+        .select()
+        .single();
     }
     if (result.error) throw result.error;
     selectedDate = payload.trade_date;
@@ -618,12 +650,17 @@ async function saveTrade(event) {
   }
 }
 async function deleteTrade() {
+  if (!currentUser?.id) return showToast("Sessão expirada. Faça login novamente.", true);
   const id = $("trade-id").value;
   if (!id || !confirm("Excluir permanentemente este trade?")) return;
   const button = $("delete-trade-btn");
   setBusy(button, true, "Excluindo...");
   try {
-    const { error } = await db.from("trades").delete().eq("id", id);
+    const { error } = await db
+      .from("trades")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", currentUser.id);
     if (error) throw error;
     closeTradeDialog();
     await loadTrades();
@@ -661,6 +698,7 @@ function showAuth(mode) {
 async function handleAuth(event) {
   event.preventDefault();
   if (!configured) return showToast("Configure o Supabase em app.js antes de autenticar.", true);
+  if (!db) return showToast("Serviço de autenticação indisponível. Recarregue a página.", true);
   const button = $("auth-submit");
   setBusy(button, true);
   try {
@@ -696,6 +734,7 @@ async function handleAuth(event) {
   }
 }
 async function logout() {
+  if (!db) return showLogin();
   const { error } = await db.auth.signOut();
   if (error) showToast(error.message, true);
 }
@@ -781,24 +820,37 @@ async function init() {
   $("period-start").value = periodStart;
   $("period-end").value = periodEnd;
   $("auth-name-field").hidden = true;
+
   if (!configured) {
     $("config-warning").hidden = false;
     $("auth-submit").disabled = true;
     return;
   }
-  db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
-  });
-  const { data: { session }, error } = await db.auth.getSession();
-  if (error) showToast(error.message, true);
-  if (session?.user) showApp(session.user);
-  db.auth.onAuthStateChange((_event, sessionNow) => {
-    if (sessionNow?.user) {
-      if (currentUser?.id !== sessionNow.user.id) showApp(sessionNow.user);
-    } else {
-      showLogin();
-    }
-  });
+
+  if (!window.supabase?.createClient) {
+    $("auth-submit").disabled = true;
+    showToast("Falha ao carregar o cliente do banco de dados. Verifique sua conexão e recarregue a página.", true);
+    return;
+  }
+
+  try {
+    db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+    });
+    const { data: { session }, error } = await db.auth.getSession();
+    if (error) throw error;
+    if (session?.user) showApp(session.user);
+    db.auth.onAuthStateChange((_event, sessionNow) => {
+      if (sessionNow?.user) {
+        if (currentUser?.id !== sessionNow.user.id) showApp(sessionNow.user);
+      } else {
+        showLogin();
+      }
+    });
+  } catch (error) {
+    showLogin();
+    showToast(error.message || "Erro ao iniciar a aplicação.", true);
+  }
 }
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", init, { once: true });
