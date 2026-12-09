@@ -21,6 +21,7 @@ const SETUPS = [
   "Pullback em Linha Rápida", "Rompimento em Linha Lenta",
   "Ejeção", "Continuidade em Linha Lenta"
 ];
+const COMPLIANCE_LEVELS = ["Integral", "Parcial", "Não cumprida"];
 
 const $ = (id) => document.getElementById(id);
 const configured = SUPABASE_URL.startsWith("https://") &&
@@ -141,6 +142,19 @@ function renderCalendar() {
 function periodTrades() {
   return trades.filter(t => t.trade_date >= periodStart && t.trade_date <= periodEnd);
 }
+
+function calculateProfitMetrics(items) {
+  const gains = items.filter(t => Number(t.gross_pnl) > 0).map(t => Number(t.gross_pnl));
+  const losses = items.filter(t => Number(t.gross_pnl) < 0).map(t => Math.abs(Number(t.gross_pnl)));
+  const grossProfit = gains.reduce((a, b) => a + b, 0);
+  const grossLoss = losses.reduce((a, b) => a + b, 0);
+  const profitFactor = grossLoss > 0 ? (grossProfit / grossLoss).toFixed(2).replace(".", ",") : (grossProfit > 0 ? "∞" : "—");
+  const avgGain = gains.length ? grossProfit / gains.length : 0;
+  const avgLoss = losses.length ? grossLoss / losses.length : 0;
+  const payoff = avgLoss > 0 ? (avgGain / avgLoss).toFixed(2).replace(".", ",") : (avgGain > 0 ? "∞" : "—");
+  return { profitFactor, payoff, rawPf: grossLoss > 0 ? grossProfit / grossLoss : (grossProfit > 0 ? 99 : 0) };
+}
+
 function renderStats() {
   const items = periodTrades();
   const total = dayTotal(items);
@@ -148,18 +162,24 @@ function renderStats() {
   const losses = items.filter(t => Number(t.gross_pnl) < 0).length;
   const resolved = wins + losses;
   const drawdown = calculateMaxDrawdown(items);
+  const { profitFactor, payoff, rawPf } = calculateProfitMetrics(items);
+
   $("month-drawdown").textContent = drawdown > 0 ? `−${money(drawdown)}` : money(0);
   $("month-drawdown").className = `stat-value ${drawdown > 0 ? "negative-text" : ""}`;
   $("month-pnl").textContent = signedMoney(total);
   $("month-pnl").className = `stat-value ${pnlClass(total)}`;
   $("month-count").textContent = items.length;
   $("month-winrate").textContent = resolved ? `${(wins / resolved * 100).toFixed(1).replace(".", ",")}%` : "—";
+  $("month-profit-factor").textContent = profitFactor;
+  $("month-profit-factor").className = `stat-value ${profitFactor === "—" ? "" : rawPf >= 1 ? "positive-text" : "negative-text"}`;
+  $("month-payoff").textContent = `Payoff médio: ${payoff}`;
   $("month-average").textContent = items.length ? signedMoney(total / items.length) : money(0);
   $("month-average").className = `stat-value ${pnlClass(items.length ? total / items.length : 0)}`;
   $("month-period").textContent = `${formatDateBR(periodStart)} a ${formatDateBR(periodEnd)}`;
   $("equity-period-label").textContent = `${formatDateBR(periodStart)} a ${formatDateBR(periodEnd)}`;
   renderEquityChart(items);
 }
+
 function chronologicalTrades(items) {
   return items.slice().sort((a, b) =>
     a.trade_date.localeCompare(b.trade_date) ||
@@ -167,13 +187,22 @@ function chronologicalTrades(items) {
     (a.created_at || "").localeCompare(b.created_at || "")
   );
 }
+
 function equitySeries(items) {
   let cumulative = 0;
   return chronologicalTrades(items).map(t => {
-    cumulative += Number(t.gross_pnl || 0);
-    return { date: t.trade_date, time: t.trade_time || "", value: Number(cumulative.toFixed(2)) };
+    const pnl = Number(t.gross_pnl || 0);
+    cumulative += pnl;
+    return {
+      date: t.trade_date,
+      time: t.trade_time ? t.trade_time.slice(0, 5) : "",
+      asset: t.asset,
+      pnl,
+      value: Number(cumulative.toFixed(2))
+    };
   });
 }
+
 function calculateMaxDrawdown(items) {
   let peak = 0;
   let maxDrawdown = 0;
@@ -183,6 +212,7 @@ function calculateMaxDrawdown(items) {
   });
   return Number(maxDrawdown.toFixed(2));
 }
+
 function renderEquityChart(items) {
   const root = $("equity-chart");
   const series = equitySeries(items);
@@ -193,70 +223,149 @@ function renderEquityChart(items) {
   const values = [0, ...series.map(p => p.value)];
   let min = Math.min(...values), max = Math.max(...values);
   if (min === max) { min -= 1; max += 1; }
-  const pad = (max - min) * 0.12;
+  const pad = (max - min) * 0.14;
   min -= pad; max += pad;
   const W = 1000, H = 250, left = 76, right = 20, top = 16, bottom = 34;
-  const x = i => left + (series.length === 1 ? (W-left-right)/2 : i*(W-left-right)/(series.length-1));
-  const y = v => top + (max-v)*(H-top-bottom)/(max-min);
-  const chartValues = [{ date: series[0].date, value: 0 }, ...series];
-  const chartX = i => left + (chartValues.length === 1 ? (W-left-right)/2 : i*(W-left-right)/(chartValues.length-1));
-  const points = chartValues.map((p,i) => [chartX(i), y(p.value)]);
-  const path = points.map((p,i) => `${i ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
-  const area = `${path} L${points[points.length-1][0].toFixed(1)},${y(0).toFixed(1)} L${points[0][0].toFixed(1)},${y(0).toFixed(1)} Z`;
+  const y = v => top + (max - v) * (H - top - bottom) / (max - min);
+  const chartValues = [{ date: series[0].date, value: 0, isOrigin: true }, ...series];
+  const chartX = i => left + (chartValues.length === 1 ? (W - left - right) / 2 : i * (W - left - right) / (chartValues.length - 1));
+  const points = chartValues.map((p, i) => [chartX(i), y(p.value), p]);
+  const path = points.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+  const area = `${path} L${points[points.length - 1][0].toFixed(1)},${y(0).toFixed(1)} L${points[0][0].toFixed(1)},${y(0).toFixed(1)} Z`;
   const ticks = 4;
-  const grid = Array.from({length:ticks+1},(_,i)=>{
-    const value = max - i*(max-min)/ticks, yy = y(value);
-    return `<line class="equity-gridline" x1="${left}" y1="${yy}" x2="${W-right}" y2="${yy}"/><text class="equity-axis" x="${left-10}" y="${yy+4}" text-anchor="end">${escapeHTML(money(value))}</text>`;
+  const grid = Array.from({ length: ticks + 1 }, (_, i) => {
+    const value = max - i * (max - min) / ticks, yy = y(value);
+    return `<line class="equity-gridline" x1="${left}" y1="${yy}" x2="${W - right}" y2="${yy}"/><text class="equity-axis" x="${left - 10}" y="${yy + 4}" text-anchor="end">${escapeHTML(money(value))}</text>`;
   }).join("");
-  const startLabel = formatDateBR(series[0].date), endLabel = formatDateBR(series[series.length-1].date);
-  root.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="equityFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#c9a45c" stop-opacity=".25"/><stop offset="100%" stop-color="#c9a45c" stop-opacity=".015"/></linearGradient></defs>${grid}<line class="equity-zero" x1="${left}" y1="${y(0)}" x2="${W-right}" y2="${y(0)}"/><path class="equity-area" d="${area}"/><path class="equity-line" d="${path}"/><circle cx="${points[points.length-1][0]}" cy="${points[points.length-1][1]}" r="5" fill="#e7cb8b"/><text class="equity-axis" x="${left}" y="${H-8}">${escapeHTML(startLabel)}</text><text class="equity-axis" x="${W-right}" y="${H-8}" text-anchor="end">${escapeHTML(endLabel)}</text></svg>`;
+
+  const circles = points.slice(1).map(([cx, cy, data], idx) =>
+    `<circle class="equity-point" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4" data-idx="${idx}"></circle>`
+  ).join("");
+
+  const startLabel = formatDateBR(series[0].date), endLabel = formatDateBR(series[series.length - 1].date);
+  root.innerHTML = `<div id="equity-tooltip" class="equity-tooltip"></div><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="equityFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#c9a45c" stop-opacity=".25"/><stop offset="100%" stop-color="#c9a45c" stop-opacity=".015"/></linearGradient></defs>${grid}<line class="equity-zero" x1="${left}" y1="${y(0)}" x2="${W - right}" y2="${y(0)}"/><path class="equity-area" d="${area}"/><path class="equity-line" d="${path}"/>${circles}<text class="equity-axis" x="${left}" y="${H - 8}">${escapeHTML(startLabel)}</text><text class="equity-axis" x="${W - right}" y="${H - 8}" text-anchor="end">${escapeHTML(endLabel)}</text></svg>`;
+
+  const tooltip = $("equity-tooltip");
+  root.querySelectorAll(".equity-point").forEach(circle => {
+    circle.addEventListener("mouseenter", () => {
+      const pt = series[Number(circle.dataset.idx)];
+      if (!pt) return;
+      const rect = circle.getBoundingClientRect();
+      const rootRect = root.getBoundingClientRect();
+      tooltip.innerHTML = `<strong>${escapeHTML(formatDateBR(pt.date))}${pt.time ? ` · ${escapeHTML(pt.time)}` : ""}</strong> · ${escapeHTML(pt.asset)}<br>Trade: <span class="${pnlClass(pt.pnl)}">${escapeHTML(signedMoney(pt.pnl))}</span> · Acumulado: <strong>${escapeHTML(signedMoney(pt.value))}</strong>`;
+      tooltip.style.left = `${rect.left - rootRect.left + rect.width / 2}px`;
+      tooltip.style.top = `${rect.top - rootRect.top}px`;
+      tooltip.classList.add("visible");
+    });
+    circle.addEventListener("mouseleave", () => tooltip.classList.remove("visible"));
+  });
 }
+
 function formatDateBR(iso) {
   return new Intl.DateTimeFormat("pt-BR").format(parseLocalDate(iso));
 }
+
 function renderCountBreakdown(rootId, counts, emptyText) {
   const root = $(rootId);
-  const rows = [...counts.entries()].sort((a,b) => b[1] - a[1]);
+  const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]);
   if (!rows.length) {
     root.innerHTML = `<p class="muted small">${emptyText}</p>`;
     return;
   }
   const max = rows[0][1];
   root.innerHTML = rows.map(([name, count]) =>
-    `<div class="breakdown-row"><span class="breakdown-label">${escapeHTML(name)}</span><div class="bar-track"><div class="bar-fill" style="width:${count/max*100}%"></div></div><span class="breakdown-value">${count}</span></div>`
+    `<div class="breakdown-row"><span class="breakdown-label">${escapeHTML(name)}</span><div class="bar-track"><div class="bar-fill" style="width:${count / max * 100}%"></div></div><span class="breakdown-value">${count}</span></div>`
   ).join("");
 }
-function renderMoneyBreakdown(rootId, totals, emptyText) {
+
+function renderImpactBreakdown(rootId, statsMap, emptyText) {
   const root = $(rootId);
-  const rows = [...totals.entries()].sort((a,b) => Math.abs(b[1]) - Math.abs(a[1]));
+  const rows = [...statsMap.entries()].sort((a, b) => b[1].count - a[1].count || Math.abs(b[1].pnl) - Math.abs(a[1].pnl));
   if (!rows.length) {
     root.innerHTML = `<p class="muted small">${emptyText}</p>`;
     return;
   }
-  const max = Math.max(...rows.map(([,v]) => Math.abs(v)), 0.01);
-  root.innerHTML = rows.map(([name, value]) =>
-    `<div class="breakdown-row"><span class="breakdown-label">${escapeHTML(name)}</span><div class="bar-track"><div class="bar-fill ${value < 0 ? "bar-negative" : ""}" style="width:${Math.max(3,Math.abs(value)/max*100)}%"></div></div><span class="breakdown-value ${pnlClass(value)}">${escapeHTML(signedMoney(value))}</span></div>`
+  const max = rows[0][1].count;
+  root.innerHTML = rows.map(([name, data]) =>
+    `<div class="breakdown-row"><span class="breakdown-label">${escapeHTML(name)}</span><div class="bar-track"><div class="bar-fill ${data.pnl < 0 ? "bar-negative" : ""}" style="width:${data.count / max * 100}%"></div></div><span class="breakdown-value">${data.count}x · <span class="${pnlClass(data.pnl)}">${escapeHTML(signedMoney(data.pnl))}</span></span></div>`
   ).join("");
 }
+
+function renderMoneyBreakdown(rootId, totals, emptyText) {
+  const root = $(rootId);
+  const rows = [...totals.entries()].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+  if (!rows.length) {
+    root.innerHTML = `<p class="muted small">${emptyText}</p>`;
+    return;
+  }
+  const max = Math.max(...rows.map(([, v]) => Math.abs(v)), 0.01);
+  root.innerHTML = rows.map(([name, value]) =>
+    `<div class="breakdown-row"><span class="breakdown-label">${escapeHTML(name)}</span><div class="bar-track"><div class="bar-fill ${value < 0 ? "bar-negative" : ""}" style="width:${Math.max(3, Math.abs(value) / max * 100)}%"></div></div><span class="breakdown-value ${pnlClass(value)}">${escapeHTML(signedMoney(value))}</span></div>`
+  ).join("");
+}
+
+function renderComplianceBreakdown(items) {
+  const root = $("compliance-breakdown");
+  if (!items.length) {
+    root.innerHTML = '<p class="muted small">Nenhuma operação registrada no período.</p>';
+    return;
+  }
+  const map = new Map(COMPLIANCE_LEVELS.map(level => [level, { count: 0, wins: 0, losses: 0, pnl: 0 }]));
+  items.forEach(t => {
+    const key = COMPLIANCE_LEVELS.includes(t.compliance) ? t.compliance : "Não cumprida";
+    const entry = map.get(key);
+    const pnl = Number(t.gross_pnl || 0);
+    entry.count += 1;
+    entry.pnl += pnl;
+    if (pnl > 0) entry.wins += 1;
+    if (pnl < 0) entry.losses += 1;
+  });
+
+  root.innerHTML = `<div class="compliance-cards">${COMPLIANCE_LEVELS.map(level => {
+    const d = map.get(level);
+    const resolved = d.wins + d.losses;
+    const winrate = resolved ? `${(d.wins / resolved * 100).toFixed(0)}% acerto` : "Sem trades";
+    return `<div class="compliance-card">
+      <div class="compliance-card-top"><span>${escapeHTML(level)}</span><span>${d.count} ${d.count === 1 ? "trade" : "trades"}</span></div>
+      <div class="compliance-card-pnl ${pnlClass(d.pnl)}">${escapeHTML(signedMoney(d.pnl))}</div>
+      <div class="compliance-card-meta">${escapeHTML(winrate)}</div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
 function renderBreakdowns() {
   const items = periodTrades();
-  const mistakeCounts = new Map();
+  const mistakeImpact = new Map();
+  const emotionImpact = new Map();
   const setupCounts = new Map();
-  const emotionCounts = new Map();
   const directionCounts = new Map();
   const assetTotals = new Map();
   const setupTotals = new Map();
+
   items.forEach(t => {
-    (t.mistakes || []).forEach(m => mistakeCounts.set(m, (mistakeCounts.get(m) || 0) + 1));
+    const pnl = Number(t.gross_pnl || 0);
+    (t.mistakes || []).forEach(m => {
+      const cur = mistakeImpact.get(m) || { count: 0, pnl: 0 };
+      cur.count += 1;
+      cur.pnl += pnl;
+      mistakeImpact.set(m, cur);
+    });
+    const emoKey = t.emotion || "Não informado";
+    const emoCur = emotionImpact.get(emoKey) || { count: 0, pnl: 0 };
+    emoCur.count += 1;
+    emoCur.pnl += pnl;
+    emotionImpact.set(emoKey, emoCur);
+
     setupCounts.set(t.setup, (setupCounts.get(t.setup) || 0) + 1);
-    emotionCounts.set(t.emotion || "Não informado", (emotionCounts.get(t.emotion || "Não informado") || 0) + 1);
     directionCounts.set(t.direction, (directionCounts.get(t.direction) || 0) + 1);
-    assetTotals.set(t.asset, (assetTotals.get(t.asset) || 0) + Number(t.gross_pnl));
-    setupTotals.set(t.setup, (setupTotals.get(t.setup) || 0) + Number(t.gross_pnl));
+    assetTotals.set(t.asset, (assetTotals.get(t.asset) || 0) + pnl);
+    setupTotals.set(t.setup, (setupTotals.get(t.setup) || 0) + pnl);
   });
-  renderCountBreakdown("mistakes-breakdown", mistakeCounts, "Nenhuma falha registrada no período.");
+
+  renderComplianceBreakdown(items);
+  renderImpactBreakdown("mistakes-breakdown", mistakeImpact, "Nenhuma falha registrada no período.");
+  renderImpactBreakdown("emotions-breakdown", emotionImpact, "Nenhum estado emocional registrado no período.");
   renderCountBreakdown("setups-breakdown", setupCounts, "Nenhum setup registrado no período.");
-  renderCountBreakdown("emotions-breakdown", emotionCounts, "Nenhum estado emocional registrado no período.");
   renderCountBreakdown("directions-breakdown", directionCounts, "Nenhuma operação registrada no período.");
   renderMoneyBreakdown("assets-breakdown", assetTotals, "Nenhuma operação registrada no período.");
   renderMoneyBreakdown("setup-results-breakdown", setupTotals, "Nenhum resultado por setup no período.");
@@ -276,7 +385,6 @@ function renderDay() {
     return;
   }
   list.innerHTML = items.map(t => {
-    const emotion = t.emotion ? ` · ${escapeHTML(t.emotion)}` : "";
     const mistakes = (t.mistakes || []).length ? ` · ${escapeHTML(t.mistakes.join(", "))}` : "";
     const compliance = t.compliance ? ` · Plano: ${escapeHTML(t.compliance)}` : " · Plano: não informado";
     const time = t.trade_time ? `${escapeHTML(t.trade_time.slice(0, 5))} · ` : "";
@@ -314,7 +422,6 @@ async function loadTrades() {
   trades = data || [];
   renderAll();
 }
-
 
 function csvCell(value) {
   const text = Array.isArray(value) ? value.join(" | ") : (value ?? "");
@@ -381,8 +488,8 @@ function exportTradesJSON() {
 }
 
 function renderChoices() {
-  $("emotion-options").innerHTML = EMOTIONS.map((v, i) =>
-    `<label class="choice"><input type="radio" name="emotion" value="${escapeHTML(v)}" ${i === 0 ? "" : ""}>${escapeHTML(v)}</label>`
+  $("emotion-options").innerHTML = EMOTIONS.map(v =>
+    `<label class="choice"><input type="radio" name="emotion" value="${escapeHTML(v)}">${escapeHTML(v)}</label>`
   ).join("");
   $("mistake-options").innerHTML = MISTAKES.map(v =>
     `<label class="choice"><input type="checkbox" name="mistakes" value="${escapeHTML(v)}">${escapeHTML(v)}</label>`
@@ -444,7 +551,7 @@ function validateTrade() {
   if (!DIRECTIONS.includes($("trade-direction").value)) throw new Error("Selecione a direção.");
   if (!SETUPS.includes($("trade-setup").value)) throw new Error("Selecione um setup válido.");
   const compliance = $("trade-compliance").value;
-  if (!["Integral", "Parcial", "Não cumprida"].includes(compliance)) throw new Error("Informe a conformidade com o plano operacional.");
+  if (!COMPLIANCE_LEVELS.includes(compliance)) throw new Error("Informe a conformidade com o plano operacional.");
   if (pnl === "" || !Number.isFinite(Number(pnl))) throw new Error("Informe um resultado financeiro válido.");
   if (Math.abs(Number(pnl)) > 100000000) throw new Error("O valor informado excede o limite permitido.");
   const emotion = getSelectedEmotion();
@@ -506,6 +613,15 @@ async function deleteTrade() {
   } finally {
     setBusy(button, false);
   }
+}
+
+function setQuickPeriod(startIso, endIso) {
+  $("period-start").value = startIso;
+  $("period-end").value = endIso;
+  periodStart = startIso;
+  periodEnd = endIso;
+  renderStats();
+  renderBreakdowns();
 }
 
 function showAuth(mode) {
@@ -590,16 +706,26 @@ function bindEvents() {
     const end = $("period-end").value;
     if (!start || !end) return showToast("Selecione as duas datas do período.", true);
     if (start > end) return showToast("A data inicial não pode ser posterior à data final.", true);
-    periodStart = start;
-    periodEnd = end;
-    renderStats();
-    renderBreakdowns();
+    setQuickPeriod(start, end);
+  });
+  $("period-current-week").addEventListener("click", () => {
+    const now = new Date();
+    const mondayOffset = (now.getDay() + 6) % 7;
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - mondayOffset);
+    setQuickPeriod(toISODate(monday), toISODate(now));
   });
   $("period-current-month").addEventListener("click", () => {
     const now = new Date();
-    $("period-start").value = toISODate(new Date(now.getFullYear(), now.getMonth(), 1));
-    $("period-end").value = toISODate(now);
-    $("apply-period").click();
+    setQuickPeriod(toISODate(new Date(now.getFullYear(), now.getMonth(), 1)), toISODate(now));
+  });
+  $("period-last-30").addEventListener("click", () => {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
+    setQuickPeriod(toISODate(start), toISODate(now));
+  });
+  $("period-current-year").addEventListener("click", () => {
+    const now = new Date();
+    setQuickPeriod(toISODate(new Date(now.getFullYear(), 0, 1)), toISODate(now));
   });
   $("logout-btn").addEventListener("click", logout);
   $("new-trade-btn").addEventListener("click", () => openTradeDialog());
