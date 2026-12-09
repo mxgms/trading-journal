@@ -10,6 +10,7 @@ create table if not exists public.trades (
   direction text not null check (direction in ('Compra','Venda')),
   setup text not null check (setup in ('Pullback em Linha Rápida','Rompimento em Linha Lenta','Ejeção','Continuidade em Linha Lenta')),
   emotion text not null check (emotion in ('Calmo','Confiante','Ansioso','Medo de ficar de fora','Vingança','Frustrado','Eufórico','Incerto')),
+  compliance text check (compliance in ('Integral','Parcial','Não cumprida')),
   mistakes text[] not null default '{}',
   gross_pnl numeric(14,2) not null,
   notes text,
