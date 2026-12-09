@@ -89,6 +89,12 @@
         <article class="stat-card"><span class="stat-label">Operações</span><strong id="month-count" class="stat-value">0</strong><span class="stat-note">Trades registrados</span></article>
         <article class="stat-card"><span class="stat-label">Taxa de acerto</span><strong id="month-winrate" class="stat-value">—</strong><span class="stat-note">Sobre trades com resultado diferente de zero</span></article>
         <article class="stat-card"><span class="stat-label">Resultado médio</span><strong id="month-average" class="stat-value">$0.00</strong><span class="stat-note">Por operação</span></article>
+        <article class="stat-card"><span class="stat-label">Drawdown máximo</span><strong id="month-drawdown" class="stat-value">$0.00</strong><span class="stat-note">Maior queda desde um pico da curva</span></article>
+      </section>
+
+      <section class="panel equity-panel">
+        <div class="panel-heading"><div><p class="eyebrow">DESEMPENHO FINANCEIRO</p><h2>Evolução financeira acumulada</h2></div><span class="muted small" id="equity-period-label">Período selecionado</span></div>
+        <div id="equity-chart" class="equity-chart" role="img" aria-label="Gráfico da evolução financeira acumulada no período"></div>
       </section>
 
       <section class="workspace">
@@ -143,6 +149,7 @@
         <div class="field full-field"><label for="trade-setup">Setup</label><select id="trade-setup" required><option value="">Selecione</option><option>Pullback em Linha Rápida</option><option>Rompimento em Linha Lenta</option><option>Ejeção</option><option>Continuidade em Linha Lenta</option></select></div>
         <fieldset class="field full-field choice-field"><legend>Estado emocional predominante</legend><div id="emotion-options" class="choice-grid"></div></fieldset>
         <fieldset class="field full-field choice-field"><legend>Enganos / falhas operacionais <span class="optional">selecione todos os aplicáveis</span></legend><div id="mistake-options" class="choice-grid"></div></fieldset>
+        <div class="field full-field"><label for="trade-compliance">Conformidade com o plano operacional</label><select id="trade-compliance" required><option value="">Selecione</option><option value="Integral">Integral</option><option value="Parcial">Parcial</option><option value="Não cumprida">Não cumprida</option></select><small class="field-hint">Avalie a execução em relação ao seu plano, independentemente do resultado financeiro.</small></div>
         <div class="field full-field"><label for="trade-pnl">Resultado bruto (USD)</label><div class="money-input"><span>$</span><input id="trade-pnl" type="number" step="0.01" inputmode="decimal" required placeholder="0.00"></div><small class="field-hint">Informe o resultado financeiro antes de taxas e comissões. Use valores negativos para perdas.</small></div>
         <div class="field full-field"><label for="trade-notes">Observações <span class="optional">opcional</span></label><textarea id="trade-notes" rows="3" maxlength="2000" placeholder="Contexto, leitura do mercado, qualidade da execução..."></textarea></div>
       </div>
