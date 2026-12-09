@@ -1,7 +1,7 @@
 /* Trading Journal
- * 1) Crie um projeto Supabase.
- * 2) Execute supabase/schema.sql no SQL Editor.
- * 3) Cole a Project URL e a chave publishable (ou anon legada) abaixo.
+ * 1) Cria um projeto Supabase.
+ * 2) Executa supabase/schema.sql no SQL Editor.
+ * 3) Cola a Project URL e a chave publishable (ou anon legada) abaixo.
  * Nunca coloque service_role/secret key no navegador.
  */
 const SUPABASE_URL = "https://idkhcusvwktztzkdycog.supabase.co";
@@ -241,35 +241,6 @@ function renderDay() {
   list.querySelectorAll("[data-edit]").forEach(btn => btn.addEventListener("click", () => openTradeDialog(btn.dataset.edit)));
 }
 
-function renderBreakdowns() {
-  const items = monthTrades();
-  const mistakeCounts = new Map();
-  items.forEach(t => (t.mistakes || []).forEach(m => mistakeCounts.set(m, (mistakeCounts.get(m) || 0) + 1)));
-  const mistakes = [...mistakeCounts.entries()].sort((a,b) => b[1] - a[1]);
-  const mistakeRoot = $("mistakes-breakdown");
-  if (!mistakes.length) {
-    mistakeRoot.innerHTML = `<p class="muted small">Nenhum erro registrado no período.</p>`;
-  } else {
-    const max = mistakes[0][1];
-    mistakeRoot.innerHTML = mistakes.map(([name, count]) =>
-      `<div class="breakdown-row"><span class="breakdown-label">${escapeHTML(name)}</span><div class="bar-track"><div class="bar-fill" style="width:${count/max*100}%"></div></div><span class="breakdown-value">${count}</span></div>`
-    ).join("");
-  }
-
-  const assetTotals = new Map();
-  items.forEach(t => assetTotals.set(t.asset, (assetTotals.get(t.asset) || 0) + Number(t.gross_pnl)));
-  const assets = [...assetTotals.entries()].sort((a,b) => Math.abs(b[1]) - Math.abs(a[1]));
-  const assetRoot = $("assets-breakdown");
-  if (!assets.length) {
-    assetRoot.innerHTML = `<p class="muted small">Ainda não há operações no período.</p>`;
-  } else {
-    const max = Math.max(...assets.map(([,v]) => Math.abs(v)), 0.01);
-    assetRoot.innerHTML = assets.map(([name, value]) =>
-      `<div class="breakdown-row"><span class="breakdown-label">${escapeHTML(name)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(3,Math.abs(value)/max*100)}%;background:${value < 0 ? "var(--red)" : "var(--green)"}"></div></div><span class="breakdown-value ${pnlClass(value)}">${escapeHTML(signedMoney(value))}</span></div>`
-    ).join("");
-  }
-}
-
 function renderAll() {
   renderCalendar();
   renderStats();
@@ -285,6 +256,70 @@ async function loadTrades() {
   if (error) throw error;
   trades = data || [];
   renderAll();
+}
+
+
+function csvCell(value) {
+  const text = Array.isArray(value) ? value.join(" | ") : (value ?? "");
+  return `"${String(text).replace(/"/g, '""')}"`;
+}
+function exportRows() {
+  return periodTrades().slice().sort((a, b) =>
+    a.trade_date.localeCompare(b.trade_date) || (a.trade_time || "").localeCompare(b.trade_time || "")
+  ).map(t => ({
+    id: t.id,
+    data: t.trade_date,
+    horario: t.trade_time || "",
+    ativo: t.asset,
+    direcao: t.direction,
+    setup: t.setup,
+    estado_emocional: t.emotion || "",
+    falhas_operacionais: t.mistakes || [],
+    resultado_bruto_usd: Number(t.gross_pnl),
+    observacoes: t.notes || "",
+    criado_em: t.created_at || ""
+  }));
+}
+function downloadBlob(content, mimeType, filename) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function exportTradesCSV() {
+  const rows = exportRows();
+  const headers = [
+    "ID", "Data", "Horário", "Ativo", "Direção", "Setup",
+    "Estado emocional", "Falhas operacionais", "Resultado bruto (USD)",
+    "Observações", "Criado em"
+  ];
+  const lines = [headers.map(csvCell).join(";"), ...rows.map(r => [
+    r.id, r.data, r.horario, r.ativo, r.direcao, r.setup,
+    r.estado_emocional, r.falhas_operacionais, r.resultado_bruto_usd,
+    r.observacoes, r.criado_em
+  ].map(csvCell).join(";"))];
+  const csv = "\uFEFF" + lines.join("\r\n");
+  const suffix = `${periodStart}_${periodEnd}`;
+  downloadBlob(csv, "text/csv;charset=utf-8", `momentum-trades_${suffix}.csv`);
+  showToast(`${rows.length} operações exportadas em CSV.`);
+}
+function exportTradesJSON() {
+  const rows = exportRows();
+  const payload = {
+    sistema: "Momentum Trading — Diário operacional",
+    exportado_em: new Date().toISOString(),
+    periodo: { data_inicial: periodStart, data_final: periodEnd },
+    quantidade_de_trades: rows.length,
+    trades: rows
+  };
+  const suffix = `${periodStart}_${periodEnd}`;
+  downloadBlob(JSON.stringify(payload, null, 2), "application/json;charset=utf-8", `momentum-trades_${suffix}.json`);
+  showToast(`${rows.length} operações exportadas em JSON.`);
 }
 
 function renderChoices() {
@@ -486,6 +521,8 @@ function bindEvents() {
   $("login-tab").addEventListener("click", () => showAuth("login"));
   $("signup-tab").addEventListener("click", () => showAuth("signup"));
   $("auth-form").addEventListener("submit", handleAuth);
+  $("export-csv").addEventListener("click", exportTradesCSV);
+  $("export-json").addEventListener("click", exportTradesJSON);
   $("apply-period").addEventListener("click", () => {
     const start = $("period-start").value;
     const end = $("period-end").value;
