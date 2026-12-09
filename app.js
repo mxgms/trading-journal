@@ -1,7 +1,7 @@
 /* Trading Journal
- * 1) Cria um projeto Supabase.
- * 2) Executa supabase/schema.sql no SQL Editor.
- * 3) Cola a Project URL e a chave publishable (ou anon legada) abaixo.
+ * 1) Crie um projeto Supabase.
+ * 2) Execute supabase/schema.sql no SQL Editor.
+ * 3) Cole a Project URL e a chave publishable (ou anon legada) abaixo.
  * Nunca coloque service_role/secret key no navegador.
  */
 const SUPABASE_URL = "https://idkhcusvwktztzkdycog.supabase.co";
@@ -147,6 +147,9 @@ function renderStats() {
   const wins = items.filter(t => Number(t.gross_pnl) > 0).length;
   const losses = items.filter(t => Number(t.gross_pnl) < 0).length;
   const resolved = wins + losses;
+  const drawdown = calculateMaxDrawdown(items);
+  $("month-drawdown").textContent = drawdown > 0 ? `−${money(drawdown)}` : money(0);
+  $("month-drawdown").className = `stat-value ${drawdown > 0 ? "negative-text" : ""}`;
   $("month-pnl").textContent = signedMoney(total);
   $("month-pnl").className = `stat-value ${pnlClass(total)}`;
   $("month-count").textContent = items.length;
@@ -154,6 +157,59 @@ function renderStats() {
   $("month-average").textContent = items.length ? signedMoney(total / items.length) : money(0);
   $("month-average").className = `stat-value ${pnlClass(items.length ? total / items.length : 0)}`;
   $("month-period").textContent = `${formatDateBR(periodStart)} a ${formatDateBR(periodEnd)}`;
+  $("equity-period-label").textContent = `${formatDateBR(periodStart)} a ${formatDateBR(periodEnd)}`;
+  renderEquityChart(items);
+}
+function chronologicalTrades(items) {
+  return items.slice().sort((a, b) =>
+    a.trade_date.localeCompare(b.trade_date) ||
+    (a.trade_time || "").localeCompare(b.trade_time || "") ||
+    (a.created_at || "").localeCompare(b.created_at || "")
+  );
+}
+function equitySeries(items) {
+  let cumulative = 0;
+  return chronologicalTrades(items).map(t => {
+    cumulative += Number(t.gross_pnl || 0);
+    return { date: t.trade_date, time: t.trade_time || "", value: Number(cumulative.toFixed(2)) };
+  });
+}
+function calculateMaxDrawdown(items) {
+  let peak = 0;
+  let maxDrawdown = 0;
+  equitySeries(items).forEach(point => {
+    peak = Math.max(peak, point.value);
+    maxDrawdown = Math.max(maxDrawdown, peak - point.value);
+  });
+  return Number(maxDrawdown.toFixed(2));
+}
+function renderEquityChart(items) {
+  const root = $("equity-chart");
+  const series = equitySeries(items);
+  if (!series.length) {
+    root.innerHTML = '<div class="equity-empty">Registre operações no período para visualizar a curva financeira.</div>';
+    return;
+  }
+  const values = [0, ...series.map(p => p.value)];
+  let min = Math.min(...values), max = Math.max(...values);
+  if (min === max) { min -= 1; max += 1; }
+  const pad = (max - min) * 0.12;
+  min -= pad; max += pad;
+  const W = 1000, H = 250, left = 76, right = 20, top = 16, bottom = 34;
+  const x = i => left + (series.length === 1 ? (W-left-right)/2 : i*(W-left-right)/(series.length-1));
+  const y = v => top + (max-v)*(H-top-bottom)/(max-min);
+  const chartValues = [{ date: series[0].date, value: 0 }, ...series];
+  const chartX = i => left + (chartValues.length === 1 ? (W-left-right)/2 : i*(W-left-right)/(chartValues.length-1));
+  const points = chartValues.map((p,i) => [chartX(i), y(p.value)]);
+  const path = points.map((p,i) => `${i ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+  const area = `${path} L${points[points.length-1][0].toFixed(1)},${y(0).toFixed(1)} L${points[0][0].toFixed(1)},${y(0).toFixed(1)} Z`;
+  const ticks = 4;
+  const grid = Array.from({length:ticks+1},(_,i)=>{
+    const value = max - i*(max-min)/ticks, yy = y(value);
+    return `<line class="equity-gridline" x1="${left}" y1="${yy}" x2="${W-right}" y2="${yy}"/><text class="equity-axis" x="${left-10}" y="${yy+4}" text-anchor="end">${escapeHTML(money(value))}</text>`;
+  }).join("");
+  const startLabel = formatDateBR(series[0].date), endLabel = formatDateBR(series[series.length-1].date);
+  root.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="equityFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#c9a45c" stop-opacity=".25"/><stop offset="100%" stop-color="#c9a45c" stop-opacity=".015"/></linearGradient></defs>${grid}<line class="equity-zero" x1="${left}" y1="${y(0)}" x2="${W-right}" y2="${y(0)}"/><path class="equity-area" d="${area}"/><path class="equity-line" d="${path}"/><circle cx="${points[points.length-1][0]}" cy="${points[points.length-1][1]}" r="5" fill="#e7cb8b"/><text class="equity-axis" x="${left}" y="${H-8}">${escapeHTML(startLabel)}</text><text class="equity-axis" x="${W-right}" y="${H-8}" text-anchor="end">${escapeHTML(endLabel)}</text></svg>`;
 }
 function formatDateBR(iso) {
   return new Intl.DateTimeFormat("pt-BR").format(parseLocalDate(iso));
@@ -222,6 +278,7 @@ function renderDay() {
   list.innerHTML = items.map(t => {
     const emotion = t.emotion ? ` · ${escapeHTML(t.emotion)}` : "";
     const mistakes = (t.mistakes || []).length ? ` · ${escapeHTML(t.mistakes.join(", "))}` : "";
+    const compliance = t.compliance ? ` · Plano: ${escapeHTML(t.compliance)}` : " · Plano: não informado";
     const time = t.trade_time ? `${escapeHTML(t.trade_time.slice(0, 5))} · ` : "";
     return `<article class="trade-item">
       <div class="trade-item-main">
@@ -230,7 +287,7 @@ function renderDay() {
           <span class="pill ${t.direction === "Compra" ? "buy" : "sell"}">${escapeHTML(t.direction)}</span>
         </div>
         <div class="trade-setup">${escapeHTML(t.setup)}</div>
-        <div class="trade-item-meta">${time}${escapeHTML(t.emotion || "Emoção não informada")}${mistakes}</div>
+        <div class="trade-item-meta">${time}${escapeHTML(t.emotion || "Emoção não informada")}${compliance}${mistakes}</div>
       </div>
       <div>
         <div class="trade-item-result ${pnlClass(t.gross_pnl)}">${signedMoney(t.gross_pnl)}</div>
@@ -251,7 +308,7 @@ function renderAll() {
 async function loadTrades() {
   const { data, error } = await db
     .from("trades")
-    .select("id, trade_date, trade_time, asset, direction, setup, emotion, mistakes, gross_pnl, notes, created_at")
+    .select("id, trade_date, trade_time, asset, direction, setup, emotion, mistakes, compliance, gross_pnl, notes, created_at")
     .order("trade_date", { ascending: false });
   if (error) throw error;
   trades = data || [];
@@ -275,6 +332,7 @@ function exportRows() {
     setup: t.setup,
     estado_emocional: t.emotion || "",
     falhas_operacionais: t.mistakes || [],
+    conformidade_plano: t.compliance || "Não informado",
     resultado_bruto_usd: Number(t.gross_pnl),
     observacoes: t.notes || "",
     criado_em: t.created_at || ""
@@ -295,12 +353,12 @@ function exportTradesCSV() {
   const rows = exportRows();
   const headers = [
     "ID", "Data", "Horário", "Ativo", "Direção", "Setup",
-    "Estado emocional", "Falhas operacionais", "Resultado bruto (USD)",
+    "Estado emocional", "Falhas operacionais", "Conformidade com o plano", "Resultado bruto (USD)",
     "Observações", "Criado em"
   ];
   const lines = [headers.map(csvCell).join(";"), ...rows.map(r => [
     r.id, r.data, r.horario, r.ativo, r.direcao, r.setup,
-    r.estado_emocional, r.falhas_operacionais, r.resultado_bruto_usd,
+    r.estado_emocional, r.falhas_operacionais, r.conformidade_plano, r.resultado_bruto_usd,
     r.observacoes, r.criado_em
   ].map(csvCell).join(";"))];
   const csv = "\uFEFF" + lines.join("\r\n");
@@ -364,6 +422,7 @@ function openTradeDialog(id = null) {
     $("trade-asset").value = t.asset;
     $("trade-direction").value = t.direction;
     $("trade-setup").value = t.setup;
+    $("trade-compliance").value = t.compliance || "";
     $("trade-pnl").value = t.gross_pnl;
     $("trade-notes").value = t.notes || "";
     setSelectedEmotion(t.emotion);
@@ -384,6 +443,8 @@ function validateTrade() {
   if (!ASSETS.includes($("trade-asset").value)) throw new Error("Selecione um ativo válido.");
   if (!DIRECTIONS.includes($("trade-direction").value)) throw new Error("Selecione a direção.");
   if (!SETUPS.includes($("trade-setup").value)) throw new Error("Selecione um setup válido.");
+  const compliance = $("trade-compliance").value;
+  if (!["Integral", "Parcial", "Não cumprida"].includes(compliance)) throw new Error("Informe a conformidade com o plano operacional.");
   if (pnl === "" || !Number.isFinite(Number(pnl))) throw new Error("Informe um resultado financeiro válido.");
   if (Math.abs(Number(pnl)) > 100000000) throw new Error("O valor informado excede o limite permitido.");
   const emotion = getSelectedEmotion();
@@ -396,6 +457,7 @@ function validateTrade() {
     asset: $("trade-asset").value,
     direction: $("trade-direction").value,
     setup: $("trade-setup").value,
+    compliance,
     emotion,
     mistakes,
     gross_pnl: Number(Number(pnl).toFixed(2)),
