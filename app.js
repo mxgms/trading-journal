@@ -513,7 +513,7 @@ function exportTradesCSV() {
 function exportTradesJSON() {
   const rows = exportRows();
   const payload = {
-    sistema: "Momentum Trading — Diário operacional",
+    sistema: "Momentum Trading — Diário Operacional",
     exportado_em: new Date().toISOString(),
     periodo: { data_inicial: periodStart, data_final: periodEnd },
     quantidade_de_trades: rows.length,
