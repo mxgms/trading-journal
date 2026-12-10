@@ -740,7 +740,7 @@ function showApp(user) {
   $("app-view").hidden = false;
   const fullName = user.user_metadata?.full_name || user.user_metadata?.name || (user.email || "Trader").split("@")[0];
   $("user-email").textContent = fullName;
-  $("page-title").textContent = `Diário operacional - Momentum Trading - ${fullName}`;
+  $("page-title").textContent = `Diário Operacional - Momentum Trading - ${fullName}`;
   setTimeout(() => loadTrades().catch(error => showToast(error.message || "Erro ao carregar operações.", true)), 0);
 }
 function showLogin() {
