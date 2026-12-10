@@ -1,8 +1,4 @@
-/* Trading Journal
- * 1) Crie um projeto Supabase.
- * 2) Execute supabase/schema.sql no SQL Editor.
- * 3) Cole a Project URL e a chave publishable (ou anon legada) abaixo.
- * Nunca coloque service_role/secret key no navegador.
+/* Propriedade de Momentum Trading. Direitos reservados 2026-2027.
  */
 const SUPABASE_URL = "https://idkhcusvwktztzkdycog.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_Xin-QSjegzhqbC7CyqGGWg_-rbOjWlm";
